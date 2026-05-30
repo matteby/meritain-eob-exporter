@@ -382,18 +382,7 @@ async function processClaims(claims) {
                         if (eobBtn) {
                             clearInterval(checkInterval);
                             
-                            // Immediately inform the background script of the correct patient name BEFORE clicking download!
-                            // This guarantees the background queue mapping is updated before the Blob downloads synchronously
-                            if (extractedPatientName) {
-                                chrome.runtime.sendMessage({
-                                    type: "UPDATE_PATIENT_NAME",
-                                    oldFilename: expectedFilename,
-                                    patientName: extractedPatientName
-                                });
-                            }
-                            
-                            // Give the message a split-second to reach the background script before triggering the download
-                            setTimeout(() => {
+                            const clickDownload = () => {
                                 // Trigger the download
                                 try {
                                     const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
@@ -421,7 +410,22 @@ async function processClaims(claims) {
                                     
                                     resolve(extractedPatientName ? `DOWNLOAD_TRIGGERED|${extractedPatientName}` : "DOWNLOAD_TRIGGERED");
                                 }, 2500);
-                            }, 100);
+                            };
+
+                            // Inform the background script of the correct patient name BEFORE clicking download.
+                            // We use a callback to guarantee the background queue mapping is fully updated 
+                            // before we trigger the Blob download.
+                            if (extractedPatientName) {
+                                chrome.runtime.sendMessage({
+                                    type: "UPDATE_PATIENT_NAME",
+                                    oldFilename: expectedFilename,
+                                    patientName: extractedPatientName
+                                }, () => {
+                                    clickDownload();
+                                });
+                            } else {
+                                clickDownload();
+                            }
                         } else if (attempts >= 16) { // 16 * 500ms = 8 seconds timeout
                             clearInterval(checkInterval);
                             // Cleanup modal

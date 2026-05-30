@@ -25,6 +25,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             parts[parts.length - 1] = safePatient;
             downloadQueue[itemIndex].folderPath = parts.join('/');
         }
+        sendResponse({ success: true });
+        return false;
     } else if (request.type === "VERIFY_DOWNLOADS") {
         // Query the downloads API to verify what was actually downloaded
         chrome.downloads.search({
