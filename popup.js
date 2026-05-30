@@ -285,9 +285,14 @@ async function processClaims(claims) {
     try {
         let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         
-        // Step 1: Open the modal to extract the exact name (if we don't already have it cached)
-        const detailResult = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
+        let detailResult = null;
+        let retryCount = 0;
+        let rowFound = false;
+
+        while (!rowFound && retryCount < 5) {
+            // Step 1: Open the modal to extract the exact name (if we don't already have it cached)
+            detailResult = await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
           args: [claim.dataClaimNumber, !!cachedTrueDependentName],
           function: async (claimNum, hasCachedName) => {
              return new Promise(resolve => {
