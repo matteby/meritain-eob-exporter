@@ -259,9 +259,17 @@ async function processClaims(claims) {
   const pad = n => String(n).padStart(2, '0');
   const exportTimestamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   
+  // We will cache the true dependent name once we find it, so we don't have to guess for subsequent claims
+  let cachedTrueDependentName = null;
+
   for (let i = 0; i < claims.length; i++) {
     const claim = claims[i];
     statusDiv.innerText = `Fetching details for claim ${i+1}/${claims.length}\n(${claim.claimNumber})`;
+    
+    // Apply cached name if we have one
+    if (cachedTrueDependentName) {
+        claim.patientName = cachedTrueDependentName;
+    }
     
     // 1. Calculate filename and folder first so we have them available
     const safeProvider = claim.providerName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
@@ -367,7 +375,7 @@ async function processClaims(claims) {
                                     // Match "Patient Name" followed by space/tabs, then capture letters until a newline
                                     const match = text.match(/Patient(?: Name)?[\s\t]+([A-Z][a-zA-Z\s]+)/i);
                                     if (match && match[1]) {
-                                        extractedPatientName = match[1].trim().split('\n')[0].split('\t')[0].trim();
+                                        extractedPatientName = match[1].trim().split('\\n')[0].split('\\t')[0].trim();
                                     }
                                 }
                             }
@@ -379,7 +387,9 @@ async function processClaims(claims) {
                             (b.getAttribute('title') && b.getAttribute('title').includes('EOB'))
                         );
 
-                        if (eobBtn) {
+                        // Only proceed if we have BOTH the button AND the patient name
+                        // OR if we've waited too long (e.g. 2.5 seconds) and we at least have the button
+                        if (eobBtn && (extractedPatientName || attempts > 5)) {
                             clearInterval(checkInterval);
                             
                             const clickDownload = () => {
@@ -467,6 +477,7 @@ async function processClaims(claims) {
                 const realPatientName = parts[1];
                 if (realPatientName && realPatientName !== "Unknown_Patient") {
                     claim.patientName = realPatientName;
+                    cachedTrueDependentName = realPatientName; // Cache it for ALL remaining claims!
                     
                     // Recalculate folderPath and filename now that we know the real patient
                     const safeProvider = claim.providerName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
