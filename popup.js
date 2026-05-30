@@ -347,23 +347,27 @@ async function processClaims(claims) {
                         // Extract exact patient name from the modal details table
                         let extractedPatientName = null;
                         try {
-                            // Look for the "Patient" or "Patient Name" label in the detail table headers
-                            const detailHeaders = Array.from(document.querySelectorAll('.claimDetailTable th, .claimDetailTable td.claimDetailLabel'));
-                            const patientLabel = detailHeaders.find(h => h.innerText.toLowerCase().includes('patient'));
-                            if (patientLabel) {
-                                // Usually the next sibling is the value, or it's in a specific adjacent cell
-                                let nextCell = patientLabel.nextElementSibling;
-                                if (nextCell) {
-                                    extractedPatientName = nextCell.innerText.trim();
+                            // Look for the "Patient" or "Patient Name" label anywhere in the modal text
+                            const activeArea = document.querySelector('.modal.in, .modal.show, tr.detail-row, .ui-dialog, #modal-container, body');
+                            if (activeArea) {
+                                // Try structural parsing first
+                                const detailHeaders = Array.from(activeArea.querySelectorAll('th, td, dt'));
+                                const patientLabel = detailHeaders.find(h => h.innerText.toLowerCase().trim() === 'patient' || h.innerText.toLowerCase().trim() === 'patient name');
+                                
+                                if (patientLabel) {
+                                    let nextCell = patientLabel.nextElementSibling;
+                                    if (nextCell) {
+                                        extractedPatientName = nextCell.innerText.trim();
+                                    }
                                 }
-                            }
-                            
-                            // Fallback: look for generic definition lists in the modal
-                            if (!extractedPatientName) {
-                                const dtElements = Array.from(document.querySelectorAll('dt'));
-                                const patientDt = dtElements.find(dt => dt.innerText.toLowerCase().includes('patient'));
-                                if (patientDt && patientDt.nextElementSibling && patientDt.nextElementSibling.tagName === 'DD') {
-                                    extractedPatientName = patientDt.nextElementSibling.innerText.trim();
+                                
+                                // Fallback: Raw text regex matching "Patient Name\tTAYLOR EBY"
+                                if (!extractedPatientName) {
+                                    const text = activeArea.innerText;
+                                    const match = text.match(/Patient(?: Name)?[\s\t\n]+([A-Z][A-Za-z\s]+)/i);
+                                    if (match && match[1]) {
+                                        extractedPatientName = match[1].trim();
+                                    }
                                 }
                             }
                         } catch(e) {}
