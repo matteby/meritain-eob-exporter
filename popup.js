@@ -505,10 +505,18 @@ function generateCSV(claims, groupKey) {
   
   // Clean up the group key for the filename
   const safeGroupKey = groupKey.toLowerCase().replace(/[^a-z0-9_]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+  const filename = `${claims[0].folderPath}/eob_index_${safeGroupKey}.csv`;
   
-  chrome.downloads.download({
-    url: url,
-    filename: `${claims[0].folderPath}/eob_index_${safeGroupKey}.csv`,
-    saveAs: false
+  // Register the CSV download so the background script intercepts and names it correctly
+  chrome.runtime.sendMessage({
+      type: "REGISTER_DOWNLOAD",
+      folderPath: claims[0].folderPath,
+      filename: `eob_index_${safeGroupKey}.csv`
+  }, () => {
+      chrome.downloads.download({
+        url: url,
+        filename: filename, // We still pass it here, but background will intercept it
+        saveAs: false
+      });
   });
 }
