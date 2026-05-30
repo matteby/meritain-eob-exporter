@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Meritain EOB Exporter",
+  "version": "1.0",
+  "description": "Helps export EOBs from Meritain.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "downloads.open",
+    "downloads.shelf"
+  ],
+  "host_permissions": [
+    "https://connect.meritain.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
