@@ -254,8 +254,10 @@ async function processClaims(claims) {
   const statusDiv = document.getElementById('status');
   const enrichedClaims = [];
   
-  // Create a unique timestamp string for this export session
-  const exportTimestamp = new Date().toISOString().replace(/T/, '_').replace(/:/g, '-').split('.')[0];
+  // Create a unique timestamp string for this export session (YYYYMMDD_HHMMSS)
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const exportTimestamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   
   for (let i = 0; i < claims.length; i++) {
     const claim = claims[i];
