@@ -307,19 +307,24 @@ async function processClaims(claims) {
         });
 
         // 3. Inject script to click the row, find the button, and click download
-        const detailResult = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          args: [claim.dataClaimNumber],
-          function: async (claimNum) => {
-             return new Promise(resolve => {
-                try {
-                    // Force the click using native Javascript in case KnockoutJS is blocking synthetic clicks
-                    const links = Array.from(document.querySelectorAll('a.moreIconCls'));
-                    const link = links.find(el => el.getAttribute('data-claimnumber') === claimNum);
-                    
-                    if (!link) { resolve("ROW_NOT_FOUND_" + claimNum); return; }
-                    
-                    // Simulate a full human click sequence to bypass framework restrictions
+        let detailResult = null;
+        let retryCount = 0;
+        let rowFound = false;
+
+        while (!rowFound && retryCount < 5) {
+            detailResult = await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              args: [claim.dataClaimNumber],
+              function: async (claimNum) => {
+                 return new Promise(resolve => {
+                    try {
+                        // Force the click using native Javascript in case KnockoutJS is blocking synthetic clicks
+                        const links = Array.from(document.querySelectorAll('a.moreIconCls'));
+                        const link = links.find(el => el.getAttribute('data-claimnumber') === claimNum);
+                        
+                        if (!link) { resolve("ROW_NOT_FOUND_" + claimNum); return; }
+                        
+                        // Simulate a full human click sequence to bypass framework restrictions
                     const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
                     const mouseup = new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window });
                     const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
@@ -398,7 +403,26 @@ async function processClaims(claims) {
         
         if (detailResult && detailResult[0] && detailResult[0].result) {
             pdfUrl = detailResult[0].result;
+            
+            if (pdfUrl.startsWith("ROW_NOT_FOUND")) {
+                retryCount++;
+                statusDiv.innerText = `Navigating to next page to find claim...\n(${claim.claimNumber})`;
+                
+                // Click the next page button and wait for table to reload
+                await chrome.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    function: () => {
+                        const nextBtn = document.querySelector('#claimsTable_next:not(.disabled)');
+                        if (nextBtn) nextBtn.click();
+                    }
+                });
+                await new Promise(resolve => setTimeout(resolve, 2500));
+            } else {
+                rowFound = true;
+            }
         }
+        
+        } // End of while loop
 
     } catch (e) {
         console.error("Error fetching detail for " + claim.claimNumber, e);
