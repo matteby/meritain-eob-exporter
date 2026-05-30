@@ -12,12 +12,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     } else if (request.type === "CHECK_QUEUE_EMPTY") {
         sendResponse({ isEmpty: downloadQueue.length === 0 });
         return false; // synchronous response
-    } else if (request.type === "UPDATE_DOWNLOAD_MAPPING") {
-        // Update an item in the queue if the popup discovered a better patient name
-        const itemIndex = downloadQueue.findIndex(q => q.filename === request.oldFilename || q.filename === request.newFilename);
+    } else if (request.type === "UPDATE_PATIENT_NAME") {
+        // The click script intercepts the real patient name right before clicking download
+        // We must update the queue instantly so the interceptor catches the right folder
+        const itemIndex = downloadQueue.findIndex(q => q.filename === request.oldFilename);
         if (itemIndex > -1) {
-            downloadQueue[itemIndex].folderPath = request.newFolderPath;
-            downloadQueue[itemIndex].filename = request.newFilename;
+            const q = downloadQueue[itemIndex];
+            const safePatient = request.patientName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+            
+            // Re-calculate folderPath: meritain_eobs_20260530_150250/2025/matthew_eby -> .../2025/taylor_eby
+            const parts = q.folderPath.split('/');
+            parts[parts.length - 1] = safePatient;
+            downloadQueue[itemIndex].folderPath = parts.join('/');
         }
     } else if (request.type === "VERIFY_DOWNLOADS") {
         // Query the downloads API to verify what was actually downloaded

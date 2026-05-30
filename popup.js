@@ -314,8 +314,8 @@ async function processClaims(claims) {
         while (!rowFound && retryCount < 5) {
             detailResult = await chrome.scripting.executeScript({
               target: { tabId: tab.id },
-              args: [claim.dataClaimNumber],
-              function: async (claimNum) => {
+              args: [claim.dataClaimNumber, filename],
+              function: async (claimNum, expectedFilename) => {
                  return new Promise(resolve => {
                     try {
                         // Force the click using native Javascript in case KnockoutJS is blocking synthetic clicks
@@ -381,33 +381,46 @@ async function processClaims(claims) {
                         if (eobBtn) {
                             clearInterval(checkInterval);
                             
-                            // Trigger the download
-                            try {
-                                const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
-                                const mouseup = new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window });
-                                const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
-                                
-                                eobBtn.dispatchEvent(mousedown);
-                                eobBtn.dispatchEvent(mouseup);
-                                eobBtn.dispatchEvent(clickEvent);
-                            } catch(clickErr) {
-                                resolve("CLICK_FAILED_" + clickErr.message);
-                                return;
+                            // Immediately inform the background script of the correct patient name BEFORE clicking download!
+                            // This guarantees the background queue mapping is updated before the Blob downloads synchronously
+                            if (extractedPatientName) {
+                                chrome.runtime.sendMessage({
+                                    type: "UPDATE_PATIENT_NAME",
+                                    oldFilename: expectedFilename,
+                                    patientName: extractedPatientName
+                                });
                             }
                             
-                            // Wait a short bit, then close the modal
+                            // Give the message a split-second to reach the background script before triggering the download
                             setTimeout(() => {
-                                const closeBtns = Array.from(document.querySelectorAll('button, a'));
-                                const closeBtn = closeBtns.find(b => 
-                                    (b.className && b.className.includes('close')) || 
-                                    b.getAttribute('data-dismiss') === 'modal'
-                                );
-                                if (closeBtn) {
-                                    closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                                // Trigger the download
+                                try {
+                                    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
+                                    const mouseup = new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window });
+                                    const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
+                                    
+                                    eobBtn.dispatchEvent(mousedown);
+                                    eobBtn.dispatchEvent(mouseup);
+                                    eobBtn.dispatchEvent(clickEvent);
+                                } catch(clickErr) {
+                                    resolve("CLICK_FAILED_" + clickErr.message);
+                                    return;
                                 }
                                 
-                                resolve(extractedPatientName ? `DOWNLOAD_TRIGGERED|${extractedPatientName}` : "DOWNLOAD_TRIGGERED");
-                            }, 2500);
+                                // Wait a short bit, then close the modal
+                                setTimeout(() => {
+                                    const closeBtns = Array.from(document.querySelectorAll('button, a'));
+                                    const closeBtn = closeBtns.find(b => 
+                                        (b.className && b.className.includes('close')) || 
+                                        b.getAttribute('data-dismiss') === 'modal'
+                                    );
+                                    if (closeBtn) {
+                                        closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                                    }
+                                    
+                                    resolve(extractedPatientName ? `DOWNLOAD_TRIGGERED|${extractedPatientName}` : "DOWNLOAD_TRIGGERED");
+                                }, 2500);
+                            }, 100);
                         } else if (attempts >= 16) { // 16 * 500ms = 8 seconds timeout
                             clearInterval(checkInterval);
                             // Cleanup modal
@@ -446,13 +459,8 @@ async function processClaims(claims) {
                     folderPath = `meritain_eobs_${exportTimestamp}/${claim.year}/${safePatient}`;
                     filename = `${claim.sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
                     
-                    // Update the background queue mapping with the new corrected paths
-                    chrome.runtime.sendMessage({
-                        type: "UPDATE_DOWNLOAD_MAPPING",
-                        oldFilename: `${claim.sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`, // Original expected
-                        newFilename: filename,
-                        newFolderPath: folderPath
-                    });
+                    // We do not need to send UPDATE_DOWNLOAD_MAPPING here anymore
+                    // because we sent UPDATE_PATIENT_NAME synchronously before clicking the button
                 }
             }
             
