@@ -389,6 +389,11 @@ async function processClaims(claims) {
     if (pdfUrl === "DOWNLOAD_TRIGGERED") {
         pdfUrl = "Downloaded via Browser UI";
     }
+
+    // Add a delay before processing the next claim to avoid race conditions 
+    // where multiple PDFs might trigger downloads at the exact same time
+    // This also helps avoid triggering Chrome's multiple-download blocker too quickly
+    await new Promise(resolve => setTimeout(resolve, 4000));
   }
 
   statusDiv.innerText = `Finished fetching claims.\nGenerating CSV index...`;
@@ -451,7 +456,7 @@ async function processClaims(claims) {
           }
           resetButton();
       });
-  }, 2500); // Give chrome a moment to finish the CSV downloads before querying
+  }, 6000); // Give chrome plenty of time to finish all downloads before querying
 }
 
 function generateCSV(claims, groupKey) {
