@@ -362,11 +362,12 @@ async function processClaims(claims) {
                                 }
                                 
                                 // Fallback: Raw text regex matching "Patient Name\tTAYLOR EBY"
-                                if (!extractedPatientName) {
+                                if (!extractedPatientName || extractedPatientName.length > 30) {
                                     const text = activeArea.innerText;
-                                    const match = text.match(/Patient(?: Name)?[\s\t\n]+([A-Z][A-Za-z\s]+)/i);
+                                    // Match "Patient Name" followed by space/tabs, then capture letters until a newline
+                                    const match = text.match(/Patient(?: Name)?[\s\t]+([A-Z][a-zA-Z\s]+)/i);
                                     if (match && match[1]) {
-                                        extractedPatientName = match[1].trim();
+                                        extractedPatientName = match[1].trim().split('\n')[0].split('\t')[0].trim();
                                     }
                                 }
                             }
