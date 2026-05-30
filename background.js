@@ -9,6 +9,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             filename: request.filename,
             timestamp: Date.now()
         });
+    } else if (request.type === "CHECK_QUEUE_EMPTY") {
+        sendResponse({ isEmpty: downloadQueue.length === 0 });
+        return false; // synchronous response
     } else if (request.type === "VERIFY_DOWNLOADS") {
         // Query the downloads API to verify what was actually downloaded
         chrome.downloads.search({

@@ -282,26 +282,27 @@ async function processClaims(claims) {
             filename: filename
         });
 
-        // Set up a polling mechanism to check when the download actually registers in Chrome
+        // Set up a polling mechanism to ask the background script if it has processed our queue item
         const waitForDownload = new Promise(resolve => {
             const startTime = Date.now();
             const checkInterval = setInterval(() => {
-                // Poll the downloads API directly
-                chrome.downloads.search({
-                    limit: 10,
-                    orderBy: ['-startTime']
-                }, (results) => {
-                    const found = results.some(r => r.filename && r.filename.includes(filename));
+                chrome.runtime.sendMessage({ type: "CHECK_QUEUE_EMPTY" }, (response) => {
+                    if (chrome.runtime.lastError) {
+                        // Background script disconnected or error
+                        clearInterval(checkInterval);
+                        resolve("ERROR");
+                        return;
+                    }
                     
-                    if (found) {
+                    if (response && response.isEmpty) {
                         clearInterval(checkInterval);
                         resolve("SUCCESS");
-                    } else if (Date.now() - startTime > 15000) {
+                    } else if (Date.now() - startTime > 12000) {
                         clearInterval(checkInterval);
                         resolve("TIMEOUT");
                     }
                 });
-            }, 1000); // Check once per second
+            }, 500); // Check twice per second
         });
 
         // 3. Inject script to click the row, find the button, and click download
