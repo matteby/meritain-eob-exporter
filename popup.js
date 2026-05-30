@@ -282,6 +282,23 @@ async function processClaims(claims) {
             filename: filename
         });
 
+        // Set up the listener for this specific download BEFORE clicking
+        const waitForDownload = new Promise(resolve => {
+            const timeoutId = setTimeout(() => {
+                chrome.runtime.onMessage.removeListener(listener);
+                resolve("TIMEOUT");
+            }, 15000); // 15 second max wait
+
+            function listener(request) {
+                if (request.type === "DOWNLOAD_INTERCEPTED" && request.filename === filename) {
+                    clearTimeout(timeoutId);
+                    chrome.runtime.onMessage.removeListener(listener);
+                    resolve("SUCCESS");
+                }
+            }
+            chrome.runtime.onMessage.addListener(listener);
+        });
+
         // 3. Inject script to click the row, find the button, and click download
         const detailResult = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
@@ -381,21 +398,23 @@ async function processClaims(claims) {
         pdfUrl = "ERROR_IN_POPUP: " + e.message;
     }
 
+    if (pdfUrl === "DOWNLOAD_TRIGGERED") {
+        statusDiv.innerText = `Waiting for download to begin...\n(${claim.claimNumber})`;
+        await waitForDownload;
+        pdfUrl = "Downloaded via Browser UI";
+        // A very brief 500ms sleep to ensure Chrome UI settles before the next click
+        await new Promise(resolve => setTimeout(resolve, 500));
+    } else {
+        // If no download was triggered (e.g., error), sleep briefly to avoid loop spam
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+
     enrichedClaims.push({
       ...claim,
       pdfUrl,
       folderPath,
       filename
     });
-    
-    if (pdfUrl === "DOWNLOAD_TRIGGERED") {
-        pdfUrl = "Downloaded via Browser UI";
-    }
-
-    // Add a delay before processing the next claim to avoid race conditions 
-    // where multiple PDFs might trigger downloads at the exact same time
-    // This also helps avoid triggering Chrome's multiple-download blocker too quickly
-    await new Promise(resolve => setTimeout(resolve, 4000));
   }
 
   statusDiv.innerText = `Finished fetching claims.\nGenerating CSV index...`;

@@ -67,6 +67,14 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
                     filename: newPath,
                     conflictAction: 'overwrite'
                 });
+                
+                // Notify popup that the download was successfully intercepted and placed
+                chrome.runtime.sendMessage({
+                    type: "DOWNLOAD_INTERCEPTED",
+                    filename: mapping.filename,
+                    folderPath: mapping.folderPath
+                });
+                
                 return true; 
             }
         }
