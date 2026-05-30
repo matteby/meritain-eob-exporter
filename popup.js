@@ -7,8 +7,32 @@ document.getElementById('debugBtn').addEventListener('click', async () => {
     target: { tabId: tab.id },
     function: async () => {
         return new Promise(resolve => {
-            let report = "=== Meritain Detail View Debug Data ===\n\n";
+            let report = "=== Meritain Page Context Debug Data ===\n\n";
             report += `URL: ${window.location.href}\n\n`;
+            
+            // Dump inputs and labels to figure out custom filters
+            report += "--- Search Filters / Inputs on Page ---\n";
+            const inputs = document.querySelectorAll('input[type="text"], input[type="search"], select, .filter, [class*="filter"]');
+            inputs.forEach(s => {
+                report += `Element: ${s.tagName}, ID: ${s.id}, Name: ${s.name}, Class: ${s.className}\n`;
+                if (s.tagName === 'INPUT') report += `  Value: ${s.value}\n`;
+                if (s.tagName === 'SELECT' && s.selectedIndex >= 0 && s.options[s.selectedIndex]) {
+                    report += `  Selected Text: ${s.options[s.selectedIndex].text.trim()}\n`;
+                }
+            });
+
+            // Dump active elements 
+            report += "--- Active Dropdowns/Spans (Custom Selects) ---\n";
+            const customSelects = document.querySelectorAll('.select2, .chosen, [role="combobox"], [aria-expanded], button[data-toggle="dropdown"]');
+            customSelects.forEach(s => {
+                report += `Element: ${s.tagName}, Class: ${s.className}, Text: ${s.innerText.trim().replace(/\\n/g, ' ')}\n`;
+            });
+
+            report += "\n--- Headers on Page ---\n";
+            const headers = document.querySelectorAll('h1, h2, h3, .patient-name, .member-name');
+            headers.forEach(h => {
+                report += `${h.tagName} (${h.className}): ${h.innerText.trim().split('\\n')[0]}\n`;
+            });
             
             // 1. Find the first 'View' button on the table
             const viewBtn = document.querySelector('a.moreIconCls');
@@ -343,6 +367,31 @@ async function processClaims(claims) {
                     let attempts = 0;
                     const checkInterval = setInterval(() => {
                         attempts++;
+                        
+                        // Extract exact patient name from the modal details table
+                        let extractedPatientName = null;
+                        try {
+                            // Look for the "Patient" or "Patient Name" label in the detail table headers
+                            const detailHeaders = Array.from(document.querySelectorAll('.claimDetailTable th, .claimDetailTable td.claimDetailLabel'));
+                            const patientLabel = detailHeaders.find(h => h.innerText.toLowerCase().includes('patient'));
+                            if (patientLabel) {
+                                // Usually the next sibling is the value, or it's in a specific adjacent cell
+                                let nextCell = patientLabel.nextElementSibling;
+                                if (nextCell) {
+                                    extractedPatientName = nextCell.innerText.trim();
+                                }
+                            }
+                            
+                            // Fallback: look for generic definition lists in the modal
+                            if (!extractedPatientName) {
+                                const dtElements = Array.from(document.querySelectorAll('dt'));
+                                const patientDt = dtElements.find(dt => dt.innerText.toLowerCase().includes('patient'));
+                                if (patientDt && patientDt.nextElementSibling && patientDt.nextElementSibling.tagName === 'DD') {
+                                    extractedPatientName = patientDt.nextElementSibling.innerText.trim();
+                                }
+                            }
+                        } catch(e) {}
+
                         const eobBtns = Array.from(document.querySelectorAll('button'));
                         const eobBtn = eobBtns.find(b => 
                             (b.className && b.className.includes('claimViewSubmitBtns')) ||
@@ -377,7 +426,7 @@ async function processClaims(claims) {
                                     closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
                                 }
                                 
-                                resolve("DOWNLOAD_TRIGGERED");
+                                resolve(extractedPatientName ? `DOWNLOAD_TRIGGERED|${extractedPatientName}` : "DOWNLOAD_TRIGGERED");
                             }, 2500);
                         } else if (attempts >= 16) { // 16 * 500ms = 8 seconds timeout
                             clearInterval(checkInterval);
@@ -403,6 +452,29 @@ async function processClaims(claims) {
         
         if (detailResult && detailResult[0] && detailResult[0].result) {
             pdfUrl = detailResult[0].result;
+            
+            // Check if we extracted the real patient name from the modal
+            if (pdfUrl.includes("|")) {
+                const parts = pdfUrl.split("|");
+                pdfUrl = parts[0]; // "DOWNLOAD_TRIGGERED"
+                const realPatientName = parts[1];
+                if (realPatientName && realPatientName !== "Unknown_Patient") {
+                    claim.patientName = realPatientName;
+                    
+                    // Recalculate folderPath and filename now that we know the real patient
+                    const safePatient = claim.patientName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+                    folderPath = `meritain_eobs_${exportTimestamp}/${claim.year}/${safePatient}`;
+                    filename = `${claim.sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
+                    
+                    // Update the background queue mapping with the new corrected paths
+                    chrome.runtime.sendMessage({
+                        type: "UPDATE_DOWNLOAD_MAPPING",
+                        oldFilename: `${claim.sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`, // Original expected
+                        newFilename: filename,
+                        newFolderPath: folderPath
+                    });
+                }
+            }
             
             if (pdfUrl.startsWith("ROW_NOT_FOUND")) {
                 retryCount++;

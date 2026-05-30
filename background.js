@@ -12,6 +12,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     } else if (request.type === "CHECK_QUEUE_EMPTY") {
         sendResponse({ isEmpty: downloadQueue.length === 0 });
         return false; // synchronous response
+    } else if (request.type === "UPDATE_DOWNLOAD_MAPPING") {
+        // Update an item in the queue if the popup discovered a better patient name
+        const itemIndex = downloadQueue.findIndex(q => q.filename === request.oldFilename || q.filename === request.newFilename);
+        if (itemIndex > -1) {
+            downloadQueue[itemIndex].folderPath = request.newFolderPath;
+            downloadQueue[itemIndex].filename = request.newFilename;
+        }
     } else if (request.type === "VERIFY_DOWNLOADS") {
         // Query the downloads API to verify what was actually downloaded
         chrome.downloads.search({
