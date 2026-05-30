@@ -341,14 +341,16 @@ async function processClaims(claims) {
                                         }
                                     }
                                     
-                                    // Fallback: Raw text regex matching "Patient Name\tTAYLOR EBY"
-                                    if (!extractedPatientName || extractedPatientName.length > 30) {
-                                        const text = activeArea.innerText;
-                                        // Match "Patient Name" followed by space/tabs, then capture letters until a newline
-                                        const match = text.match(/Patient(?: Name)?[\s\t]+([A-Z][a-zA-Z\s]+)/i);
-                                        if (match && match[1]) {
-                                            extractedPatientName = match[1].trim().split('\\n')[0].split('\\t')[0].trim();
-                                        }
+                                // Fallback: Raw text regex matching "Patient Name\tTAYLOR EBY"
+                                if (!extractedPatientName || extractedPatientName.length > 30) {
+                                    const text = activeArea.innerText;
+                                    // Match "Patient" or "Patient Name" followed by whitespace, then capture EXACTLY two words.
+                                    // This prevents grabbing trailing table data if the HTML structure is missing line breaks.
+                                    const match = text.match(/Patient(?: Name)?[\s\t]+([A-Z][a-zA-Z]+\s+[A-Z][a-zA-Z]+)/i);
+                                    if (match && match[1]) {
+                                        extractedPatientName = match[1].trim();
+                                    }
+                                }
                                     }
                                 }
                             } catch(e) {}
