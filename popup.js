@@ -280,59 +280,25 @@ async function processClaims(claims) {
 
     let pdfUrl = "";
     let waitForDownload = null;
+    let extractedDependentNameFromModal = null;
     
     try {
         let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         
-        // 2. Prime the background script to catch the download
-        await chrome.runtime.sendMessage({
-            type: "REGISTER_DOWNLOAD",
-            folderPath: folderPath,
-            filename: filename
-        });
-
-        // Set up a polling mechanism to ask the background script if it has processed our queue item
-        waitForDownload = new Promise(resolve => {
-            const startTime = Date.now();
-            const checkInterval = setInterval(() => {
-                chrome.runtime.sendMessage({ type: "CHECK_QUEUE_EMPTY" }, (response) => {
-                    if (chrome.runtime.lastError) {
-                        // Background script disconnected or error
-                        clearInterval(checkInterval);
-                        resolve("ERROR");
-                        return;
-                    }
+        // Step 1: Open the modal to extract the exact name (if we don't already have it cached)
+        const detailResult = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [claim.dataClaimNumber, !!cachedTrueDependentName],
+          function: async (claimNum, hasCachedName) => {
+             return new Promise(resolve => {
+                try {
+                    // Force the click using native Javascript in case KnockoutJS is blocking synthetic clicks
+                    const links = Array.from(document.querySelectorAll('a.moreIconCls'));
+                    const link = links.find(el => el.getAttribute('data-claimnumber') === claimNum);
                     
-                    if (response && response.isEmpty) {
-                        clearInterval(checkInterval);
-                        resolve("SUCCESS");
-                    } else if (Date.now() - startTime > 12000) {
-                        clearInterval(checkInterval);
-                        resolve("TIMEOUT");
-                    }
-                });
-            }, 500); // Check twice per second
-        });
-
-        // 3. Inject script to click the row, find the button, and click download
-        let detailResult = null;
-        let retryCount = 0;
-        let rowFound = false;
-
-        while (!rowFound && retryCount < 5) {
-            detailResult = await chrome.scripting.executeScript({
-              target: { tabId: tab.id },
-              args: [claim.dataClaimNumber, filename],
-              function: async (claimNum, expectedFilename) => {
-                 return new Promise(resolve => {
-                    try {
-                        // Force the click using native Javascript in case KnockoutJS is blocking synthetic clicks
-                        const links = Array.from(document.querySelectorAll('a.moreIconCls'));
-                        const link = links.find(el => el.getAttribute('data-claimnumber') === claimNum);
-                        
-                        if (!link) { resolve("ROW_NOT_FOUND_" + claimNum); return; }
-                        
-                        // Simulate a full human click sequence to bypass framework restrictions
+                    if (!link) { resolve("ROW_NOT_FOUND_" + claimNum); return; }
+                    
+                    // Simulate a full human click sequence to bypass framework restrictions
                     const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
                     const mouseup = new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window });
                     const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
@@ -354,32 +320,34 @@ async function processClaims(claims) {
                         
                         // Extract exact patient name from the modal details table
                         let extractedPatientName = null;
-                        try {
-                            // Look for the "Patient" or "Patient Name" label anywhere in the modal text
-                            const activeArea = document.querySelector('.modal.in, .modal.show, tr.detail-row, .ui-dialog, #modal-container, body');
-                            if (activeArea) {
-                                // Try structural parsing first
-                                const detailHeaders = Array.from(activeArea.querySelectorAll('th, td, dt'));
-                                const patientLabel = detailHeaders.find(h => h.innerText.toLowerCase().trim() === 'patient' || h.innerText.toLowerCase().trim() === 'patient name');
-                                
-                                if (patientLabel) {
-                                    let nextCell = patientLabel.nextElementSibling;
-                                    if (nextCell) {
-                                        extractedPatientName = nextCell.innerText.trim();
+                        if (!hasCachedName) {
+                            try {
+                                // Look for the "Patient" or "Patient Name" label anywhere in the modal text
+                                const activeArea = document.querySelector('.modal.in, .modal.show, tr.detail-row, .ui-dialog, #modal-container, body');
+                                if (activeArea) {
+                                    // Try structural parsing first
+                                    const detailHeaders = Array.from(activeArea.querySelectorAll('th, td, dt'));
+                                    const patientLabel = detailHeaders.find(h => h.innerText.toLowerCase().trim() === 'patient' || h.innerText.toLowerCase().trim() === 'patient name');
+                                    
+                                    if (patientLabel) {
+                                        let nextCell = patientLabel.nextElementSibling;
+                                        if (nextCell) {
+                                            extractedPatientName = nextCell.innerText.trim();
+                                        }
+                                    }
+                                    
+                                    // Fallback: Raw text regex matching "Patient Name\tTAYLOR EBY"
+                                    if (!extractedPatientName || extractedPatientName.length > 30) {
+                                        const text = activeArea.innerText;
+                                        // Match "Patient Name" followed by space/tabs, then capture letters until a newline
+                                        const match = text.match(/Patient(?: Name)?[\s\t]+([A-Z][a-zA-Z\s]+)/i);
+                                        if (match && match[1]) {
+                                            extractedPatientName = match[1].trim().split('\\n')[0].split('\\t')[0].trim();
+                                        }
                                     }
                                 }
-                                
-                                // Fallback: Raw text regex matching "Patient Name\tTAYLOR EBY"
-                                if (!extractedPatientName || extractedPatientName.length > 30) {
-                                    const text = activeArea.innerText;
-                                    // Match "Patient Name" followed by space/tabs, then capture letters until a newline
-                                    const match = text.match(/Patient(?: Name)?[\s\t]+([A-Z][a-zA-Z\s]+)/i);
-                                    if (match && match[1]) {
-                                        extractedPatientName = match[1].trim().split('\\n')[0].split('\\t')[0].trim();
-                                    }
-                                }
-                            }
-                        } catch(e) {}
+                            } catch(e) {}
+                        }
 
                         const eobBtns = Array.from(document.querySelectorAll('button'));
                         const eobBtn = eobBtns.find(b => 
@@ -389,53 +357,12 @@ async function processClaims(claims) {
 
                         // Only proceed if we have BOTH the button AND the patient name
                         // OR if we've waited too long (e.g. 2.5 seconds) and we at least have the button
-                        if (eobBtn && (extractedPatientName || attempts > 5)) {
+                        if (eobBtn && (hasCachedName || extractedPatientName || attempts > 5)) {
                             clearInterval(checkInterval);
                             
-                            const clickDownload = () => {
-                                // Trigger the download
-                                try {
-                                    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
-                                    const mouseup = new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window });
-                                    const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
-                                    
-                                    eobBtn.dispatchEvent(mousedown);
-                                    eobBtn.dispatchEvent(mouseup);
-                                    eobBtn.dispatchEvent(clickEvent);
-                                } catch(clickErr) {
-                                    resolve("CLICK_FAILED_" + clickErr.message);
-                                    return;
-                                }
-                                
-                                // Wait a short bit, then close the modal
-                                setTimeout(() => {
-                                    const closeBtns = Array.from(document.querySelectorAll('button, a'));
-                                    const closeBtn = closeBtns.find(b => 
-                                        (b.className && b.className.includes('close')) || 
-                                        b.getAttribute('data-dismiss') === 'modal'
-                                    );
-                                    if (closeBtn) {
-                                        closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                                    }
-                                    
-                                    resolve(extractedPatientName ? `DOWNLOAD_TRIGGERED|${extractedPatientName}` : "DOWNLOAD_TRIGGERED");
-                                }, 2500);
-                            };
+                            // Return the patient name BEFORE clicking the button so popup.js can register the exact download path
+                            resolve(extractedPatientName ? `MODAL_READY|${extractedPatientName}` : "MODAL_READY");
 
-                            // Inform the background script of the correct patient name BEFORE clicking download.
-                            // We use a callback to guarantee the background queue mapping is fully updated 
-                            // before we trigger the Blob download.
-                            if (extractedPatientName) {
-                                chrome.runtime.sendMessage({
-                                    type: "UPDATE_PATIENT_NAME",
-                                    oldFilename: expectedFilename,
-                                    patientName: extractedPatientName
-                                }, () => {
-                                    clickDownload();
-                                });
-                            } else {
-                                clickDownload();
-                            }
                         } else if (attempts >= 16) { // 16 * 500ms = 8 seconds timeout
                             clearInterval(checkInterval);
                             // Cleanup modal
@@ -459,37 +386,10 @@ async function processClaims(claims) {
         });
         
         if (detailResult && detailResult[0] && detailResult[0].result) {
-            pdfUrl = detailResult[0].result;
+            const res = detailResult[0].result;
             
-            // Recalculate sortableDate as YYYY_MM_DD
-            let sortableDate = claim.dateOfService ? claim.dateOfService.replace(/\//g, '_') : "Unknown_Date";
-            if (claim.dateOfService && claim.dateOfService.length === 10) {
-               const parts = claim.dateOfService.split('/');
-               if (parts.length === 3) {
-                   sortableDate = `${parts[2]}_${parts[0]}_${parts[1]}`;
-               }
-            }
-
-            // Check if we extracted the real patient name from the modal
-            if (pdfUrl.includes("|")) {
-                const parts = pdfUrl.split("|");
-                pdfUrl = parts[0]; // "DOWNLOAD_TRIGGERED"
-                const realPatientName = parts[1];
-                if (realPatientName && realPatientName !== "Unknown_Patient") {
-                    claim.patientName = realPatientName;
-                    cachedTrueDependentName = realPatientName; // Cache it for ALL remaining claims!
-                    
-                    // Recalculate folderPath and filename now that we know the real patient
-                    const safeProvider = claim.providerName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
-                    const safePatient = claim.patientName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
-                    const cleanClaimNumber = claim.claimNumber.replace(/[^a-zA-Z0-9]/g, '');
-                    
-                    folderPath = `meritain_eobs_${exportTimestamp}/${claim.year}/${safePatient}`;
-                    filename = `${sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
-                }
-            }
-            
-            if (pdfUrl.startsWith("ROW_NOT_FOUND")) {
+            if (res.startsWith("ROW_NOT_FOUND")) {
+                pdfUrl = res;
                 retryCount++;
                 statusDiv.innerText = `Navigating to next page to find claim...\n(${claim.claimNumber})`;
                 
@@ -502,11 +402,114 @@ async function processClaims(claims) {
                     }
                 });
                 await new Promise(resolve => setTimeout(resolve, 2500));
-            } else {
-                rowFound = true;
+                continue; // Restart the while loop
             }
+            
+            if (res.includes("|")) {
+                const parts = res.split("|");
+                const realPatientName = parts[1];
+                if (realPatientName && realPatientName !== "Unknown_Patient") {
+                    claim.patientName = realPatientName;
+                    cachedTrueDependentName = realPatientName; // Cache it globally
+                    
+                    // Recalculate folderPath and filename now that we absolutely know the real patient
+                    const safeProvider = claim.providerName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+                    const safePatient = claim.patientName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+                    const cleanClaimNumber = claim.claimNumber.replace(/[^a-zA-Z0-9]/g, '');
+                    
+                    // Recalculate sortableDate as YYYY_MM_DD
+                    let sortableDate = claim.dateOfService ? claim.dateOfService.replace(/\//g, '_') : "Unknown_Date";
+                    if (claim.dateOfService && claim.dateOfService.length === 10) {
+                       const parts = claim.dateOfService.split('/');
+                       if (parts.length === 3) {
+                           sortableDate = `${parts[2]}_${parts[0]}_${parts[1]}`;
+                       }
+                    }
+                    
+                    folderPath = `meritain_eobs_${exportTimestamp}/${claim.year}/${safePatient}`;
+                    filename = `${sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
+                }
+            }
+            
+            // NOW that the folder path is 100% accurate, we prime the background script
+            await chrome.runtime.sendMessage({
+                type: "REGISTER_DOWNLOAD",
+                folderPath: folderPath,
+                filename: filename
+            });
+            
+            // Set up our queue polling 
+            waitForDownload = new Promise(resolve => {
+                const startTime = Date.now();
+                const checkInterval = setInterval(() => {
+                    chrome.runtime.sendMessage({ type: "CHECK_QUEUE_EMPTY" }, (response) => {
+                        if (chrome.runtime.lastError) {
+                            clearInterval(checkInterval);
+                            resolve("ERROR");
+                            return;
+                        }
+                        if (response && response.isEmpty) {
+                            clearInterval(checkInterval);
+                            resolve("SUCCESS");
+                        } else if (Date.now() - startTime > 12000) {
+                            clearInterval(checkInterval);
+                            resolve("TIMEOUT");
+                        }
+                    });
+                }, 500); 
+            });
+
+            // FINALLY, tell the injected script to actually click the download button!
+            const downloadTrigger = await chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                function: async () => {
+                    return new Promise(resolve => {
+                        const eobBtns = Array.from(document.querySelectorAll('button'));
+                        const eobBtn = eobBtns.find(b => 
+                            (b.className && b.className.includes('claimViewSubmitBtns')) ||
+                            (b.getAttribute('title') && b.getAttribute('title').includes('EOB'))
+                        );
+                        
+                        if (eobBtn) {
+                            try {
+                                const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window });
+                                const mouseup = new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window });
+                                const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
+                                
+                                eobBtn.dispatchEvent(mousedown);
+                                eobBtn.dispatchEvent(mouseup);
+                                eobBtn.dispatchEvent(clickEvent);
+                            } catch(clickErr) {
+                                resolve("CLICK_FAILED_" + clickErr.message);
+                                return;
+                            }
+                            
+                            // Wait a short bit, then close the modal
+                            setTimeout(() => {
+                                const closeBtns = Array.from(document.querySelectorAll('button, a'));
+                                const closeBtn = closeBtns.find(b => 
+                                    (b.className && b.className.includes('close')) || 
+                                    b.getAttribute('data-dismiss') === 'modal'
+                                );
+                                if (closeBtn) {
+                                    closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                                }
+                                
+                                resolve("DOWNLOAD_TRIGGERED");
+                            }, 2500);
+                        } else {
+                            resolve("NO_EOB_BTN_FOUND");
+                        }
+                    });
+                }
+            });
+            
+            if (downloadTrigger && downloadTrigger[0] && downloadTrigger[0].result) {
+                pdfUrl = downloadTrigger[0].result;
+            }
+            rowFound = true;
         }
-        
+
         } // End of while loop
 
     } catch (e) {
