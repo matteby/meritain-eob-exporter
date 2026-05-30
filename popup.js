@@ -424,9 +424,14 @@ async function processClaims(claims) {
           count: claims.length,
           expectedFilenames: expectedPaths
       }, (verification) => {
+          if (chrome.runtime.lastError) {
+              statusDiv.innerHTML = `<b>⚠️ Verification Error</b><br><br>The downloads finished, but we couldn't verify them: ${chrome.runtime.lastError.message}`;
+              resetButton();
+              return;
+          }
           
           if (verification && verification.success) {
-              statusDiv.innerHTML = `<b>✅ Success!</b><br><br>Processed and verified ${claims.length} claims.<br><br>Look in your computer's <b>Downloads/${rootFolder}</b> folder for your files and the CSV index.`;
+              statusDiv.innerHTML = `<b>✅ Success!</b><br><br>Processed and verified ${claims.length} claims.<br><br>Look in your computer's <b>Downloads/meritain_eobs_${exportTimestamp}</b> folder for your files and the CSV index.`;
           } else {
               statusDiv.innerHTML = `<b>⚠️ Partial Success</b><br><br>Processed ${claims.length} claims, but some PDFs may not have downloaded to the correct folder.<br><br><button id="debugFailBtn" style="padding: 5px; font-size: 10px; margin-top: 10px;">Download Failure Report</button>`;
               
