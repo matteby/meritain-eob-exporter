@@ -447,6 +447,15 @@ async function processClaims(claims) {
         if (detailResult && detailResult[0] && detailResult[0].result) {
             pdfUrl = detailResult[0].result;
             
+            // Recalculate sortableDate as YYYY_MM_DD
+            let sortableDate = claim.dateOfService ? claim.dateOfService.replace(/\//g, '_') : "Unknown_Date";
+            if (claim.dateOfService && claim.dateOfService.length === 10) {
+               const parts = claim.dateOfService.split('/');
+               if (parts.length === 3) {
+                   sortableDate = `${parts[2]}_${parts[0]}_${parts[1]}`;
+               }
+            }
+
             // Check if we extracted the real patient name from the modal
             if (pdfUrl.includes("|")) {
                 const parts = pdfUrl.split("|");
@@ -456,12 +465,12 @@ async function processClaims(claims) {
                     claim.patientName = realPatientName;
                     
                     // Recalculate folderPath and filename now that we know the real patient
+                    const safeProvider = claim.providerName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
                     const safePatient = claim.patientName.toLowerCase().replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
-                    folderPath = `meritain_eobs_${exportTimestamp}/${claim.year}/${safePatient}`;
-                    filename = `${claim.sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
+                    const cleanClaimNumber = claim.claimNumber.replace(/[^a-zA-Z0-9]/g, '');
                     
-                    // We do not need to send UPDATE_DOWNLOAD_MAPPING here anymore
-                    // because we sent UPDATE_PATIENT_NAME synchronously before clicking the button
+                    folderPath = `meritain_eobs_${exportTimestamp}/${claim.year}/${safePatient}`;
+                    filename = `${sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
                 }
             }
             
