@@ -271,6 +271,7 @@ async function processClaims(claims) {
     const filename = `${claim.sortableDate}_${safeProvider}_${cleanClaimNumber}.pdf`;
 
     let pdfUrl = "";
+    let waitForDownload = null;
     
     try {
         let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -283,7 +284,7 @@ async function processClaims(claims) {
         });
 
         // Set up a polling mechanism to ask the background script if it has processed our queue item
-        const waitForDownload = new Promise(resolve => {
+        waitForDownload = new Promise(resolve => {
             const startTime = Date.now();
             const checkInterval = setInterval(() => {
                 chrome.runtime.sendMessage({ type: "CHECK_QUEUE_EMPTY" }, (response) => {
