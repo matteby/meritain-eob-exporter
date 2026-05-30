@@ -44,46 +44,29 @@ document.getElementById('debugBtn').addEventListener('click', async () => {
 
             report += "Found View button: " + viewBtn.outerHTML.replace(/<svg[\s\S]*?<\/svg>/gi, '<svg>...</svg>') + "\n\n";
             
-            // 2. Click it!
+                // 2. Click it!
             viewBtn.click();
 
             // 3. Wait 4 seconds for the detail modal or expanded row to load via AJAX
             setTimeout(() => {
-                report += "--- Searching for EOB / Download Buttons after waiting 4s ---\n";
+                report += "--- Modal / Active Area HTML Dump ---\n";
                 
-                // Grab all links, buttons, and inputs
-                const interactables = Array.from(document.querySelectorAll('a, button, input[type="button"], input[type="submit"]'));
+                const activeArea = document.querySelector('.modal.in, .modal.show, tr.detail-row, .ui-dialog, #modal-container') || document.body;
                 
-                // Filter for keywords
-                const candidates = interactables.filter(el => {
-                    const str = (el.innerText + ' ' + el.value + ' ' + el.className + ' ' + (el.getAttribute('title')||'') + ' ' + (el.getAttribute('onclick')||'')).toLowerCase();
-                    return str.includes('eob') || str.includes('pdf') || str.includes('download') || str.includes('explanation');
-                });
-
-                if (candidates.length > 0) {
-                    const seen = new Set();
-                    candidates.forEach(el => {
-                        let cleanHTML = el.outerHTML.replace(/<svg[\s\S]*?<\/svg>/gi, '<svg>...</svg>');
-                        if (!seen.has(cleanHTML)) {
-                            seen.add(cleanHTML);
-                            report += cleanHTML + "\n\n";
-                        }
-                    });
-                } else {
-                    report += "Could not find any buttons containing 'EOB', 'PDF', or 'Download'.\n\n";
-                    report += "--- Dumping ALL buttons inside modals or expanded rows ---\n";
-                    // Just look for anything that looks like a modal or an active detail row
-                    const activeArea = document.querySelector('.modal.in, .modal.show, tr.detail-row, .ui-dialog') || document.body;
-                    const fallbackBtns = Array.from(activeArea.querySelectorAll('a.btn, button'));
-                    fallbackBtns.forEach(el => report += el.outerHTML.replace(/<svg[\s\S]*?<\/svg>/gi, '<svg>...</svg>') + "\n\n");
+                // Get a clean version of the modal's inner text to easily find the patient name
+                report += "--- TEXT CONTENT ---\n";
+                report += activeArea.innerText + "\n\n";
+                
+                // Also dump the basic HTML structure (without huge SVGs)
+                let cleanHTML = "";
+                try {
+                    cleanHTML = activeArea.innerHTML.replace(/<svg[\\s\\S]*?<\\/svg>/gi, '<svg>...</svg>');
+                } catch(e) {
+                    cleanHTML = "Error parsing HTML: " + e.message;
                 }
-
-                // Look for iframes (sometimes PDFs are embedded directly)
-                const iframes = document.querySelectorAll('iframe');
-                if (iframes.length > 0) {
-                    report += "--- Iframes Found ---\n";
-                    iframes.forEach(f => report += f.outerHTML + "\n\n");
-                }
+                
+                report += "--- HTML CONTENT ---\n";
+                report += cleanHTML + "\n\n";
 
                 // Attempt to close the modal to clean up the screen
                 const closeBtn = document.querySelector('.close, [data-dismiss="modal"], .ui-dialog-titlebar-close');
