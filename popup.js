@@ -57,16 +57,9 @@ document.getElementById('debugBtn').addEventListener('click', async () => {
                 report += "--- TEXT CONTENT ---\n";
                 report += activeArea.innerText + "\n\n";
                 
-                // Also dump the basic HTML structure (without huge SVGs)
-                let cleanHTML = "";
-                try {
-                    cleanHTML = activeArea.innerHTML.replace(/<svg[\\s\\S]*?<\\/svg>/gi, '<svg>...</svg>');
-                } catch(e) {
-                    cleanHTML = "Error parsing HTML: " + e.message;
-                }
-                
+                // Also dump the basic HTML structure
                 report += "--- HTML CONTENT ---\n";
-                report += cleanHTML + "\n\n";
+                report += (activeArea.innerHTML || "").substring(0, 15000) + "\n\n";
 
                 // Attempt to close the modal to clean up the screen
                 const closeBtn = document.querySelector('.close, [data-dismiss="modal"], .ui-dialog-titlebar-close');
