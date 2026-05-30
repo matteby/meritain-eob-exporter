@@ -282,21 +282,26 @@ async function processClaims(claims) {
             filename: filename
         });
 
-        // Set up the listener for this specific download BEFORE clicking
+        // Set up a polling mechanism to check when the download actually registers in Chrome
         const waitForDownload = new Promise(resolve => {
-            const timeoutId = setTimeout(() => {
-                chrome.runtime.onMessage.removeListener(listener);
-                resolve("TIMEOUT");
-            }, 15000); // 15 second max wait
-
-            function listener(request) {
-                if (request.type === "DOWNLOAD_INTERCEPTED" && request.filename === filename) {
-                    clearTimeout(timeoutId);
-                    chrome.runtime.onMessage.removeListener(listener);
-                    resolve("SUCCESS");
-                }
-            }
-            chrome.runtime.onMessage.addListener(listener);
+            const startTime = Date.now();
+            const checkInterval = setInterval(() => {
+                // Poll the downloads API directly
+                chrome.downloads.search({
+                    limit: 10,
+                    orderBy: ['-startTime']
+                }, (results) => {
+                    const found = results.some(r => r.filename && r.filename.includes(filename));
+                    
+                    if (found) {
+                        clearInterval(checkInterval);
+                        resolve("SUCCESS");
+                    } else if (Date.now() - startTime > 15000) {
+                        clearInterval(checkInterval);
+                        resolve("TIMEOUT");
+                    }
+                });
+            }, 1000); // Check once per second
         });
 
         // 3. Inject script to click the row, find the button, and click download
